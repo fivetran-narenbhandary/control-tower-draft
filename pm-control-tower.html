@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PM Control Tower</title>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.3/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-thumb { background: #E4E7EB; border-radius: 3px; }
+    @keyframes slideIn { from { transform: translateX(28px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // ─────────────────────────────────────────────
+    // DESIGN TOKENS
+    // ─────────────────────────────────────────────
+    const C = {
+      blue:        "#0073E6",
+      blueLight:   "#E8F1FD",
+      navy:        "#0A1628",
+      red:         "#D93025",
+      amber:       "#B06000",
+      purple:      "#5C35CC",
+      green:       "#1A7F4B",
+      gray100:     "#F8F9FA",
+      gray200:     "#F1F3F5",
+      gray300:     "#E4E7EB",
+      gray400:     "#C1C7D0",
+      gray500:     "#8993A4",
+      gray600:     "#5E6C84",
+      gray700:     "#344563",
+      white:       "#FFFFFF",
+      border:      "#DFE1E6",
+      textPrimary: "#172B4D",
+      textSecond:  "#5E6C84",
+      textMuted:   "#8993A4",
+    };
+
+    // ─────────────────────────────────────────────
+    // 7 QUESTIONS
+    // ─────────────────────────────────────────────
+    const SEVEN_QUESTIONS = [
+      { key: "contactInfo",      label: "Customer Name & Email",              hint: "Provide the customer's full name and email in case the PM needs to contact them for additional context." },
+      { key: "problemUseCase",   label: "Customer Problem & Use Case",        hint: "Describe the specific business problem, the use case behind the ask, and how they intend to use this feature." },
+      { key: "businessImpact",   label: "Business Impact & Success Criteria", hint: "Quantify the impact (ARR, revenue at risk, efficiency gains) and define what success looks like once delivered." },
+      { key: "technicalReqs",    label: "Technical Requirements",             hint: "Include any specific technical constraints or requirements." },
+      { key: "adoptionTimeline", label: "Customer Adoption Timeline",         hint: "When is the customer comfortable adopting: Private Preview, Beta, or GA?" },
+      { key: "workarounds",      label: "Available Workarounds",              hint: "Describe any workarounds or alternatives currently in use." },
+      { key: "additionalContext",label: "Additional Context",                 hint: "Links to Gong calls, Slack threads, competitor analysis, and any other helpful context." },
+    ];
+
+    // ─────────────────────────────────────────────
+    // MOCK DATA
+    // ─────────────────────────────────────────────
+    const ME = { name: "Amy Liu", initials: "AL" };
+
+    const ALL_FRS = [
+      {
+        id: "FR-1042", title: "Google BigQuery ML Model Integration",
+        type: "Internal", status: "sla_breached", priority: "P1",
+        submitter: "Sarah Chen", customer: "Acme Corporation",
+        accountARR: "$450,000", serviceARR: "$128,000", opportunitySize: "$450,000",
+        daysInTriage: 8, slaLimit: 5, flagged: false,
+        accountStatus: "Customer", contractType: "ELA", platformLevel: "Enterprise", motion: "Strategic Expansion",
+        aspirationalDueDate: "Q2 2025",
+        answers: {
+          contactInfo:       "Jennifer Walsh, VP Data Engineering — j.walsh@acmecorp.com",
+          problemUseCase:    "Acme's data science team builds ML models in BigQuery ML and needs to operationalize them directly within Fivetran pipelines. Today they maintain 3 custom Python scripts that fetch BigQuery ML predictions and push them into downstream tables — a process that breaks on schema changes and requires manual fixes weekly. Their use case is real-time product recommendation scoring feeding into their marketing platform.",
+          businessImpact:    "Custom script maintenance costs ~$60K/year in engineering time. Eliminating this unlocks a $450K ELA expansion conversation. Success = zero custom scripts in production, ML model outputs flowing natively through Fivetran with no manual intervention. Risk: if unresolved by Q2, customer evaluates moving to a competitor stack.",
+          technicalReqs:     "Must support BigQuery ML model types: Linear Regression, Boosted Trees, and AutoML. Predictions should be materializable as a Fivetran-managed table in the destination. Schema auto-detection required. No support needed for remote models (Vertex AI) at this stage.",
+          adoptionTimeline:  "Private Preview — customer willing to be a design partner and provide weekly feedback. Target: onboard within 6 weeks of preview availability.",
+          workarounds:       "Currently using a custom Python Cloud Function triggered by Pub/Sub post-sync. Brittle, requires dedicated eng maintenance. No Fivetran-native workaround exists.",
+          additionalContext: "Gong call (Dec 12): https://gong.io/call/acme-ml-dec12 · Slack: #acme-corp-expansion · Competitor: Airbyte launched native BigQuery ML support in v0.52, customer has already demoed it · Internal Jira: PROD-4421",
+        },
+        sfdcOppLink: "#sfdc-opp", sfdcAcctLink: "#sfdc-acct", summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-PROD-4421",
+        comments: [
+          { author: "Sarah Chen",  initials: "SC", date: "Jan 8",  text: "Customer has 3 ML models in production blocked on this. At risk of churn if not addressed by Q2." },
+          { author: "Mike Torres", initials: "MT", date: "Jan 10", text: "Competitor Airbyte already supports this. Flagging urgency to product team." },
+        ],
+        assignedPM: "Amy Liu", linkedTickets: ["ENG-3891", "ENG-2204"], created: "Jan 6, 2025",
+      },
+      {
+        id: "FR-1038", title: "Custom Data Retention Policy Controls",
+        type: "Internal", status: "sla_breached", priority: "P1",
+        submitter: "Jordan Park", customer: "TechFlow Inc",
+        accountARR: "$280,000", serviceARR: "$84,000", opportunitySize: "$280,000",
+        daysInTriage: 7, slaLimit: 5, flagged: true,
+        accountStatus: "Customer", contractType: "Annual", platformLevel: "Enterprise", motion: "Majors",
+        aspirationalDueDate: "Q1 2025",
+        answers: {
+          contactInfo:       "Marcus Lee, Chief Compliance Officer — m.lee@techflow.io",
+          problemUseCase:    "TechFlow processes EU customer data across 12 connectors with varying legal retention requirements. GDPR mandates different retention windows per data category (e.g., transaction data: 7 years, behavioral data: 2 years). Currently Fivetran applies a single global retention policy, forcing a separate job outside Fivetran to delete rows post-sync — a significant compliance risk if it fails.",
+          businessImpact:    "A failed retention job exposes TechFlow to GDPR fines up to €20M. Their March 2025 GDPR audit requires demonstrated per-source retention controls. Without this they will not renew their $280K contract. Success = per-connector retention windows configurable in Fivetran UI with audit-ready logs.",
+          technicalReqs:     "Retention policies configurable per connector, minimum granularity per-table. Supported actions: delete rows older than N days, archive to cold storage. Audit log of retention events required for compliance evidence.",
+          adoptionTimeline:  "GA only — cannot adopt Preview or Beta for a compliance-critical feature. Must be production-ready before March 15, 2025 audit.",
+          workarounds:       "Running a scheduled dbt model that deletes out-of-policy rows post-sync. High risk — if the dbt job fails silently, compliance is breached. One near-miss incident already occurred in November.",
+          additionalContext: "Gong call (Jan 5): https://gong.io/call/techflow-retention-jan5 · Legal memo from Marcus (Jan 3) · Competitor Matillion offers per-pipeline retention policies — TechFlow has evaluated it",
+        },
+        sfdcOppLink: "#sfdc-opp", sfdcAcctLink: "#sfdc-acct", summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-PROJ-2241",
+        comments: [
+          { author: "Jordan Park", initials: "JP", date: "Jan 7", text: "GDPR deadline is March 2025. Customer may not renew without this. Renewal is $280K." },
+        ],
+        assignedPM: "Dan Reeves", linkedTickets: ["PROJ-2241"], created: "Jan 7, 2025",
+      },
+      {
+        id: "FR-1021", title: "Databricks Unity Catalog Integration",
+        type: "Internal", status: "flagged", priority: "P1",
+        submitter: "Ali Hassan", customer: "GlobalBank NA",
+        accountARR: "$890,000", serviceARR: "$340,000", opportunitySize: "$890,000",
+        daysInTriage: 2, slaLimit: 5, flagged: true,
+        accountStatus: "Customer", contractType: "ELA", platformLevel: "Enterprise", motion: "Strategic Expansion",
+        aspirationalDueDate: "Q1 2025",
+        answers: {
+          contactInfo:       "Rachel Ortega, Head of Data Platform — r.ortega@globalbank.com",
+          problemUseCase:    "GlobalBank NA is migrating their enterprise data lake to Databricks with Unity Catalog as the central governance layer. Fivetran destinations must write into Unity Catalog-managed tables to enforce column-level security, row filters, and lineage tracking. Without this, they cannot route Fivetran syncs through their new platform and must maintain a parallel legacy pipeline.",
+          businessImpact:    "Unity Catalog migration is a board-level initiative with a Q1 deadline. Blocking Fivetran risks $340K service ARR and a potential full-stack switch to Informatica (already certified with Unity Catalog). A VP-level escalation has already occurred. Success = Fivetran writes to Unity Catalog schemas with full metadata lineage.",
+          technicalReqs:     "Unity Catalog requires OAuth2 machine-to-machine auth for service principals. Write operations must include table-level tags and lineage metadata via the UC Lineage API. Column masking policies defined in UC must be respected by Fivetran at write time.",
+          adoptionTimeline:  "GA only — banking regulatory environment prohibits preview software in production data pipelines.",
+          workarounds:       "Split pipeline workaround: Fivetran writes to staging Hive metastore, then a Spark job copies to Unity Catalog. Adds ~4 hours of latency and doubles storage costs. Not sustainable.",
+          additionalContext: "VP escalation email thread (Jan 13) forwarded to Amy Liu · Gong: https://gong.io/call/globalbank-unity-jan13 · Informatica UC certification: https://informatica.com/unity-catalog · Internal: PROD-5501",
+        },
+        sfdcOppLink: "#sfdc-opp", sfdcAcctLink: "#sfdc-acct", summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-PROD-5501",
+        comments: [
+          { author: "Ali Hassan", initials: "AH", date: "Jan 13", text: "Flagging — exec sponsor reached out to our VP directly. Strategic account, handle urgently." },
+        ],
+        assignedPM: "Amy Liu", linkedTickets: [], created: "Jan 13, 2025",
+      },
+      {
+        id: "FR-1031", title: "dbt Cloud Native Connector",
+        type: "Internal", status: "unaddressed", priority: "P1",
+        submitter: "Priya Nair", customer: "Snowflake Corp",
+        accountARR: "$620,000", serviceARR: "$210,000", opportunitySize: null,
+        daysInTriage: 3, slaLimit: 5, flagged: false,
+        accountStatus: "Customer", contractType: "ELA", platformLevel: "Enterprise", motion: "Strategic Expansion",
+        aspirationalDueDate: "Q2 2025",
+        answers: {
+          contactInfo:       "David Cho, Director of Data Infrastructure — d.cho@snowflake.com",
+          problemUseCase:    "Snowflake Corp runs dbt Cloud as their primary transformation layer but must manually trigger dbt jobs after each Fivetran sync completes. Without a native connector, they use a fragile webhook integration that fails silently when Fivetran sync windows shift. Their use case is a fully automated ELT loop: Fivetran extracts, dbt transforms, with no manual orchestration.",
+          businessImpact:    "The webhook failures cause data freshness SLA breaches for 3 internal BI dashboards used by their C-suite. $210K service ARR directly at risk — customer is actively evaluating dbt Labs' native Fivetran alternative. Success = dbt Cloud jobs triggered automatically on Fivetran sync completion with retry and alerting.",
+          technicalReqs:     "Native dbt Cloud connector should support job triggering via dbt Cloud API v2. Must handle multi-environment setups (dev/staging/prod). Sync-to-trigger latency under 60 seconds. Failure alerts surfaced in Fivetran dashboard.",
+          adoptionTimeline:  "Beta — willing to test and provide structured feedback bi-weekly. Need GA before Q3 planning cycle.",
+          workarounds:       "Custom webhook listener hosted on GCP Cloud Run, polls Fivetran sync events and calls dbt Cloud API. Fails silently on network timeouts. Requires manual monitoring by their data eng team.",
+          additionalContext: "Gong call (Jan 9): https://gong.io/call/snowflake-dbt-jan9 · Slack: #snowflake-corp-account · dbt Labs native offering announced at Coalesce 2024 — direct competitive threat · Internal: ENG-4412",
+        },
+        sfdcOppLink: null, sfdcAcctLink: "#sfdc-acct", summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-ENG-4412",
+        comments: [],
+        assignedPM: "Amy Liu", linkedTickets: ["ENG-4412"], created: "Jan 11, 2025",
+      },
+      {
+        id: "FR-1028", title: "Salesforce Marketing Cloud Connector",
+        type: "Internal", status: "unaddressed", priority: "P2",
+        submitter: "Carlos Vega", customer: "RetailMax LLC",
+        accountARR: "$195,000", serviceARR: "$62,000", opportunitySize: null,
+        daysInTriage: 2, slaLimit: 5, flagged: false,
+        accountStatus: "Prospect", contractType: null, platformLevel: "Standard", motion: "NB Enterprise",
+        aspirationalDueDate: "Q3 2025",
+        answers: {
+          contactInfo:       "Nina Patel, Head of Marketing Analytics — n.patel@retailmax.com",
+          problemUseCase:    "RetailMax needs to sync Salesforce Marketing Cloud campaign performance data (email opens, clicks, conversions) into their Snowflake warehouse for consolidated marketing attribution reporting. Currently using a brittle custom Python script that breaks whenever SFMC API rate limits change.",
+          businessImpact:    "$195K NB deal directly contingent on SFMC connector availability. Customer is in parallel evaluation with Stitch Data, which already supports SFMC. Without this, deal closes with Stitch. Success = SFMC data flowing reliably into Snowflake with daily refresh and no manual maintenance.",
+          technicalReqs:     "Must support SFMC objects: Email Sends, Click Summary, Bounce Summary, Unsubscribe Events, Journey Activity. OAuth2 authentication via SFMC installed packages. Incremental sync based on EventDate. Rate limit handling required (SFMC caps at 2,000 requests/hour).",
+          adoptionTimeline:  "GA — prospect cannot enter a contract on preview software. Deal signing blocked until connector is GA.",
+          workarounds:       "Custom Python script using SFMC REST API with manual OAuth token refresh. Breaks on rate limit changes, requires weekly maintenance by their one-person data team.",
+          additionalContext: "Gong call (Jan 11): https://gong.io/call/retailmax-sfmc-jan11 · Stitch SFMC connector: https://www.stitchdata.com/integrations/salesforce-marketing-cloud · Deal close date: Feb 28, 2025 · Internal: SALES-8821",
+        },
+        sfdcOppLink: null, sfdcAcctLink: "#sfdc-acct", summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-SALES-8821",
+        comments: [
+          { author: "Carlos Vega", initials: "CV", date: "Jan 12", text: "Deal at $195K NB. Customer is in evaluation with Stitch Data — need response this week." },
+        ],
+        assignedPM: "Shiva Patel", linkedTickets: [], created: "Jan 12, 2025",
+      },
+      {
+        id: "FR-1035", title: "REST API Cursor-Based Pagination",
+        type: "Community", status: "sla_breached", priority: "P2",
+        submitter: "dev_user_42", customer: "Community (14 upvotes)",
+        accountARR: "$82,000", serviceARR: "$24,500",
+        totalAccountARR: "$1,148,000", totalServiceARR: "$343,000", communityUpvotes: 14,
+        opportunitySize: null, daysInTriage: 4, slaLimit: 2, flagged: false,
+        accountStatus: null, contractType: null, platformLevel: null, motion: null,
+        aspirationalDueDate: "Q3 2025",
+        description: "Community request for cursor-based pagination in the Fivetran REST API. Current offset pagination breaks on large datasets and concurrent syncs, causing data duplication and sync failures for power users.",
+        sfdcOppLink: null, sfdcAcctLink: null, summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-COMM-1035",
+        comments: [
+          { author: "dev_user_99", initials: "DU", date: "Jan 9",  text: "Critical for us — offset pagination causes duplicates on large tables." },
+          { author: "eng_lisa",    initials: "EL", date: "Jan 11", text: "+1, affects at least 3 of our connectors in production." },
+        ],
+        assignedPM: "Amy Liu", linkedTickets: [], created: "Jan 10, 2025",
+      },
+      {
+        id: "FR-1015", title: "PostgreSQL Incremental Sync Performance",
+        type: "Community", status: "normal", priority: "P3",
+        submitter: "Wei Zhang", customer: "Community (6 upvotes)",
+        accountARR: "$95,000", serviceARR: "$28,000",
+        totalAccountARR: "$542,000", totalServiceARR: "$161,000", communityUpvotes: 6,
+        opportunitySize: null, daysInTriage: 1, slaLimit: 2, flagged: false,
+        accountStatus: null, contractType: null, platformLevel: null, motion: null,
+        aspirationalDueDate: "Q4 2025",
+        description: "Community request for optimized batch processing for PostgreSQL incremental syncs on tables exceeding 10M rows. Users report significant performance degradation and occasional timeouts on large tables.",
+        sfdcOppLink: null, sfdcAcctLink: null, summaryLink: "#looker-summary", usageLink: "#looker-usage", jiraLink: "#jira-COMM-1015",
+        comments: [],
+        assignedPM: "Alison Berg", linkedTickets: [], created: "Jan 14, 2025",
+      },
+    ];
+
+    const SECTIONS = [
+      { key: "sla_internal",  label: "Internal Feature Requests — SLA Breached",  match: fr => fr.status === "sla_breached" && fr.type === "Internal" },
+      { key: "sla_community", label: "Community Feature Requests — SLA Breached", match: fr => fr.status === "sla_breached" && fr.type === "Community" },
+      { key: "flagged",       label: "Feature Requests Flagged for Review",        match: fr => fr.flagged && fr.status !== "sla_breached" },
+      { key: "unaddressed",   label: "Feature Requests within SLA",               match: fr => fr.status === "unaddressed" && !fr.flagged },
+      { key: "normal",        label: "Other Feature Requests",                     match: fr => fr.status === "normal" },
+    ];
+
+    const STATUS_META = {
+      sla_breached: { label: "SLA Breached", color: C.red },
+      unaddressed:  { label: "Unaddressed",  color: C.amber },
+      flagged:      { label: "Flagged",      color: C.purple },
+      normal:       { label: "In Triage",    color: C.gray500 },
+    };
+
+    const TYPE_META = {
+      Internal:  { label: "Internal",  color: C.green },
+      Community: { label: "Community", color: C.purple },
+    };
+
+    const PRIORITY_META = {
+      P1: { label: "P1 Critical", color: C.red },
+      P2: { label: "P2 High",     color: C.amber },
+      P3: { label: "P3 Normal",   color: C.gray600 },
+    };
+
+    // ─────────────────────────────────────────────
+    // ATOMS
+    // ─────────────────────────────────────────────
+    const Tag = ({ label, color }) => (
+      <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 3, color: color || C.gray700, background: C.white, border: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>
+        {label}
+      </span>
+    );
+
+    const Avatar = ({ initials, size = 26, color = C.blue }) => (
+      <div style={{ width: size, height: size, borderRadius: "50%", background: color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.36, color: "#fff", fontWeight: 700, flexShrink: 0 }}>
+        {initials}
+      </div>
+    );
+
+    const Divider = () => <div style={{ height: 1, background: C.border, margin: "20px 0" }} />;
+
+    const LinkIcon = ({ href, icon, label, available }) => {
+      if (!available) return null;
+      return (
+        <a href={href} target="_blank" rel="noreferrer" title={label}
+          style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 5, textDecoration: "none", background: C.white, minWidth: 72, cursor: "pointer", transition: "all 0.1s" }}
+          onMouseEnter={e => { e.currentTarget.style.borderColor = C.blue; e.currentTarget.style.background = C.blueLight; }}
+          onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.background = C.white; }}
+        >
+          <span style={{ fontSize: 18 }}>{icon}</span>
+          <span style={{ fontSize: 10, fontWeight: 600, color: C.blue, textAlign: "center", lineHeight: 1.2 }}>{label}</span>
+        </a>
+      );
+    };
+
+    // ─────────────────────────────────────────────
+    // STRUCTURED 7-QUESTION ACCORDION
+    // ─────────────────────────────────────────────
+    function StructuredDescription({ answers }) {
+      const [expanded, setExpanded] = useState(() =>
+        Object.fromEntries(SEVEN_QUESTIONS.map(q => [q.key, true]))
+      );
+      const toggle = key => setExpanded(e => ({ ...e, [key]: !e[key] }));
+
+      return (
+        <div style={{ border: `1px solid ${C.border}`, borderRadius: 6, overflow: "hidden" }}>
+          {SEVEN_QUESTIONS.map((q, i) => {
+            const val    = answers?.[q.key];
+            const isOpen = expanded[q.key];
+            const isFilled = val && val.trim().length > 0;
+            const isLast = i === SEVEN_QUESTIONS.length - 1;
+            return (
+              <div key={q.key} style={{ borderBottom: isLast ? "none" : `1px solid ${C.border}` }}>
+                <div
+                  onClick={() => toggle(q.key)}
+                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 16px", cursor: "pointer", background: C.gray100, userSelect: "none" }}
+                  onMouseEnter={e => e.currentTarget.style.background = C.gray200}
+                  onMouseLeave={e => e.currentTarget.style.background = C.gray100}
+                >
+                  <span style={{ fontSize: 11, fontWeight: 700, color: C.white, background: isFilled ? C.blue : C.gray400, borderRadius: "50%", width: 20, height: 20, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    {i + 1}
+                  </span>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: C.textPrimary, flex: 1 }}>{q.label}</span>
+                  {!isFilled && <span style={{ fontSize: 11, color: C.textMuted, background: C.white, border: `1px solid ${C.border}`, padding: "1px 7px", borderRadius: 3 }}>Not provided</span>}
+                  <span style={{ fontSize: 10, color: C.textMuted, marginLeft: 4, flexShrink: 0 }}>{isOpen ? "▲" : "▼"}</span>
+                </div>
+                {isOpen && (
+                  <div style={{ padding: "14px 16px 14px 46px", background: C.white }}>
+                    {isFilled
+                      ? <p style={{ fontSize: 13, color: C.textPrimary, lineHeight: 1.8, margin: 0 }}>{val}</p>
+                      : <p style={{ fontSize: 13, color: C.textMuted, margin: 0, fontStyle: "italic" }}>No information provided. {q.hint}</p>
+                    }
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // ─────────────────────────────────────────────
+    // HORIZONTAL FILTER BAR
+    // ─────────────────────────────────────────────
+    function FilterBar({ filters, onChange }) {
+      const [openDropdown, setOpenDropdown] = useState(null);
+      const barRef = useRef(null);
+
+      useEffect(() => {
+        const h = e => { if (barRef.current && !barRef.current.contains(e.target)) setOpenDropdown(null); };
+        document.addEventListener("mousedown", h);
+        return () => document.removeEventListener("mousedown", h);
+      }, []);
+
+      const toggle = (key, val) => {
+        const cur = filters[key] || [];
+        onChange(key, cur.includes(val) ? cur.filter(v => v !== val) : [...cur, val]);
+      };
+
+      const filterDefs = [
+        { key: "statuses", label: "Status", options: [
+          { val: "sla_breached", label: "SLA Breached", color: C.red },
+          { val: "unaddressed",  label: "Unaddressed",  color: C.amber },
+          { val: "flagged",      label: "Flagged",      color: C.purple },
+          { val: "normal",       label: "In Triage",    color: C.gray600 },
+        ]},
+        { key: "types", label: "Type", options: [
+          { val: "Internal",  label: "Internal",  color: C.green },
+          { val: "Community", label: "Community", color: C.purple },
+        ]},
+        { key: "priorities", label: "Priority", options: [
+          { val: "P1", label: "P1 — Critical", color: C.red },
+          { val: "P2", label: "P2 — High",     color: C.amber },
+          { val: "P3", label: "P3 — Normal",   color: C.gray600 },
+        ]},
+        { key: "pms", label: "Assignee", options: [
+          { val: "Amy Liu",       label: "Amy Liu" },
+          { val: "Dan Reeves",    label: "Dan Reeves" },
+          { val: "Shiva Patel",   label: "Shiva Patel" },
+          { val: "Tina Ramos",    label: "Tina Ramos" },
+          { val: "Alison Berg",   label: "Alison Berg" },
+          { val: "Unni Krishnan", label: "Unni Krishnan" },
+        ]},
+      ];
+
+      const activeCount = filters.statuses.length + filters.types.length + filters.priorities.length + filters.pms.length;
+
+      return (
+        <div ref={barRef} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {filterDefs.map(fd => {
+            const active = (filters[fd.key] || []).length;
+            const isOpen = openDropdown === fd.key;
+            return (
+              <div key={fd.key} style={{ position: "relative" }}>
+                <button
+                  onClick={() => setOpenDropdown(isOpen ? null : fd.key)}
+                  style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", border: `1px solid ${active > 0 || isOpen ? C.blue : C.border}`, borderRadius: 4, background: active > 0 || isOpen ? C.blueLight : C.white, color: active > 0 || isOpen ? C.blue : C.gray700, fontSize: 13, fontWeight: 500, cursor: "pointer", transition: "all 0.1s" }}
+                >
+                  {fd.label}
+                  {active > 0 && <span style={{ background: C.blue, color: "#fff", borderRadius: "50%", width: 16, height: 16, fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{active}</span>}
+                  <span style={{ fontSize: 9, marginLeft: 1 }}>▾</span>
+                </button>
+                {isOpen && (
+                  <div style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, zIndex: 200, background: C.white, border: `1px solid ${C.border}`, borderRadius: 5, boxShadow: "0 4px 14px rgba(0,0,0,0.09)", minWidth: 185, padding: "6px 0" }}>
+                    {fd.options.map(opt => {
+                      const checked = (filters[fd.key] || []).includes(opt.val);
+                      return (
+                        <div key={opt.val} onClick={() => toggle(fd.key, opt.val)}
+                          style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 14px", cursor: "pointer", background: checked ? C.blueLight : "transparent" }}
+                          onMouseEnter={e => { if (!checked) e.currentTarget.style.background = C.gray100; }}
+                          onMouseLeave={e => { if (!checked) e.currentTarget.style.background = "transparent"; }}
+                        >
+                          <div style={{ width: 15, height: 15, borderRadius: 3, border: `1.5px solid ${checked ? C.blue : C.gray400}`, background: checked ? C.blue : C.white, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            {checked && <span style={{ color: "#fff", fontSize: 9, fontWeight: 800 }}>✓</span>}
+                          </div>
+                          {opt.color && <span style={{ width: 7, height: 7, borderRadius: "50%", background: opt.color, flexShrink: 0 }} />}
+                          <span style={{ fontSize: 13, color: C.textPrimary }}>{opt.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {activeCount > 0 && (
+            <button onClick={() => { onChange("clear"); setOpenDropdown(null); }} style={{ fontSize: 12, color: C.blue, background: "none", border: "none", cursor: "pointer", padding: "4px 6px", fontWeight: 500 }}>
+              Clear all
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    // ─────────────────────────────────────────────
+    // SECTION DIVIDER
+    // ─────────────────────────────────────────────
+    function SectionDivider({ label, count, muted = false }) {
+      return muted ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 24px", background: C.gray200, borderTop: `1px solid ${C.gray300}`, borderBottom: `1px solid ${C.gray300}`, position: "sticky", top: 0, zIndex: 2 }}>
+          <span style={{ fontSize: 12, fontWeight: 500, color: C.gray500 }}>{label}</span>
+          <span style={{ fontSize: 11, fontWeight: 600, color: C.gray500, background: C.white, border: `1px solid ${C.gray300}`, padding: "1px 9px", borderRadius: 10 }}>{count}</span>
+        </div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 24px", background: "#D6E8FA", borderTop: `1px solid #B3D1F5`, borderBottom: `1px solid #B3D1F5`, position: "sticky", top: 0, zIndex: 2 }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: "#0A4A8C" }}>{label}</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "#0A4A8C", background: C.white, border: `1px solid #B3D1F5`, padding: "1px 9px", borderRadius: 10 }}>{count}</span>
+        </div>
+      );
+    }
+
+    // ─────────────────────────────────────────────
+    // FR ROW
+    // ─────────────────────────────────────────────
+    function FRRow({ fr, selected, onClick, showPM }) {
+      const [hov, setHov] = useState(false);
+      const tm = TYPE_META[fr.type] || {};
+      const pm = PRIORITY_META[fr.priority] || {};
+      const sm = STATUS_META[fr.status] || {};
+
+      return (
+        <div
+          onClick={onClick}
+          onMouseEnter={() => setHov(true)}
+          onMouseLeave={() => setHov(false)}
+          style={{ padding: "15px 24px 13px", borderBottom: `1px solid ${C.border}`, cursor: "pointer", background: selected ? C.blueLight : hov ? C.gray100 : C.white, borderLeft: `3px solid ${selected ? C.blue : "transparent"}`, transition: "background 0.1s" }}
+        >
+          <div style={{ marginBottom: 9 }}>
+            <span style={{ fontSize: 11, color: C.textMuted, fontWeight: 500 }}>{fr.id}  </span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: C.textPrimary }}>{fr.title}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 9, flexWrap: "wrap" }}>
+            <Tag label={tm.label} color={tm.color} />
+            <Tag label={pm.label} color={pm.color} />
+            {fr.flagged && <Tag label="Flagged" color={C.purple} />}
+            {fr.type !== "Community" && <Tag label={sm.label} color={sm.color} />}
+            <div style={{ flex: 1 }} />
+            {fr.accountARR && <span style={{ fontSize: 12, fontWeight: 700, color: C.green }}>{fr.accountARR} ARR</span>}
+            {fr.opportunitySize && <span style={{ fontSize: 12, color: C.textSecond }}>· Opp {fr.opportunitySize}</span>}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12, color: C.textPrimary, fontWeight: 500 }}>{fr.customer}</span>
+            <span style={{ fontSize: 12, color: C.textMuted }}>by {fr.submitter}</span>
+            {showPM && <span style={{ fontSize: 12, color: C.textMuted }}>→ {fr.assignedPM}</span>}
+            <div style={{ flex: 1 }} />
+            {fr.type !== "Community" && fr.aspirationalDueDate && <span style={{ fontSize: 12, color: C.textMuted }}>Due {fr.aspirationalDueDate}</span>}
+            <span style={{ fontSize: 12, color: C.textMuted }}>{fr.created}</span>
+          </div>
+        </div>
+      );
+    }
+
+    // ─────────────────────────────────────────────
+    // DETAIL PANEL
+    // ─────────────────────────────────────────────
+    function DetailPanel({ fr, onClose }) {
+      const [aiOpen, setAiOpen] = useState(false);
+      const [draft, setDraft]   = useState("");
+      const [tab, setTab]       = useState("details");
+
+      useEffect(() => { setAiOpen(false); setDraft(""); setTab("details"); }, [fr.id]);
+
+      const isInternal  = fr.type === "Internal";
+      const isCommunity = fr.type === "Community";
+
+      const genDraft = () => {
+        setDraft(`Hi ${fr.submitter},\n\nThank you for submitting "${fr.title}". We've reviewed this request and understand the business impact for ${fr.customer}.\n\nThis has been prioritized for our upcoming planning cycle. We'll follow up with an update within the next sprint.\n\nBest,\nProduct Team`);
+        setAiOpen(true);
+      };
+
+      const InfoRow = ({ label, val, link }) => {
+        if (!val && !link) return null;
+        return (
+          <div style={{ display: "grid", gridTemplateColumns: "175px 1fr", alignItems: "start", gap: 16, padding: "9px 0", borderBottom: `1px solid ${C.gray200}` }}>
+            <span style={{ fontSize: 12, color: C.textMuted, paddingTop: 1 }}>{label}</span>
+            <span style={{ fontSize: 13, color: C.textPrimary, fontWeight: 500 }}>
+              {link
+                ? <a href={link} target="_blank" rel="noreferrer" style={{ color: C.blue, fontWeight: 600, textDecoration: "none" }}
+                    onMouseEnter={e => e.target.style.textDecoration = "underline"}
+                    onMouseLeave={e => e.target.style.textDecoration = "none"}>{val} ↗</a>
+                : val}
+            </span>
+          </div>
+        );
+      };
+
+      const tabs = [
+        { id: "details",  label: "Details" },
+        { id: "comments", label: `Comments (${fr.comments.length})` },
+      ];
+
+      return (
+        <div style={{ width: "62%", minWidth: 600, background: C.white, borderLeft: `1px solid ${C.border}`, display: "flex", flexDirection: "column", flexShrink: 0, overflow: "hidden", animation: "slideIn 0.18s cubic-bezier(0.16,1,0.3,1)" }}>
+
+          {/* HEADER */}
+          <div style={{ borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
+            <div style={{ padding: "20px 28px 16px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div style={{ flex: 1, minWidth: 0, paddingRight: 20 }}>
+                <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
+                  {(() => { const m = TYPE_META[fr.type]; return <Tag label={m.label} color={m.color} />; })()}
+                  {(() => { const m = STATUS_META[fr.status]; return <Tag label={m.label} color={m.color} />; })()}
+                  {fr.flagged && fr.status !== "flagged" && <Tag label="Flagged" color={C.purple} />}
+                  {(() => { const m = PRIORITY_META[fr.priority]; return <Tag label={m.label} color={m.color} />; })()}
+                </div>
+                <div style={{ fontSize: 19, fontWeight: 700, color: C.textPrimary, lineHeight: 1.35, marginBottom: 5 }}>{fr.title}</div>
+                <div style={{ fontSize: 12, color: C.textMuted }}>{fr.id} · {fr.created} · Assigned to <span style={{ color: C.textSecond, fontWeight: 600 }}>{fr.assignedPM}</span></div>
+              </div>
+              <span onClick={onClose} style={{ cursor: "pointer", color: C.gray400, fontSize: 24, lineHeight: 1, flexShrink: 0, marginTop: 2 }}>×</span>
+            </div>
+
+            {/* ARR metrics */}
+            <div style={{ padding: "0 28px 14px", display: "flex", gap: 12 }}>
+              <div style={{ flex: 1, background: C.gray100, borderRadius: 6, padding: "11px 16px", border: `1px solid ${C.border}` }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 4 }}>Account ARR</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: C.textPrimary }}>{fr.accountARR}</div>
+                {isCommunity && fr.totalAccountARR && (
+                  <div style={{ fontSize: 11, color: C.textMuted, marginTop: 4 }}>
+                    Total: <strong style={{ color: C.textSecond }}>{fr.totalAccountARR}</strong>
+                    <span style={{ fontSize: 10, marginLeft: 4 }}>(sum of {fr.communityUpvotes} upvoting accounts)</span>
+                  </div>
+                )}
+              </div>
+              <div style={{ flex: 1, background: C.gray100, borderRadius: 6, padding: "11px 16px", border: `1px solid ${C.border}` }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 4 }}>Service ARR</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: C.textPrimary }}>{fr.serviceARR}</div>
+                {isCommunity && fr.totalServiceARR && (
+                  <div style={{ fontSize: 11, color: C.textMuted, marginTop: 4 }}>
+                    Total: <strong style={{ color: C.textSecond }}>{fr.totalServiceARR}</strong>
+                    <span style={{ fontSize: 10, marginLeft: 4 }}>(sum of {fr.communityUpvotes} upvoting accounts)</span>
+                  </div>
+                )}
+              </div>
+              {fr.opportunitySize && (
+                <div style={{ flex: 1, background: C.gray100, borderRadius: 6, padding: "11px 16px", border: `1px solid ${C.border}` }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 4 }}>Opportunity Size</div>
+                  <div style={{ fontSize: 20, fontWeight: 700, color: C.textPrimary }}>{fr.opportunitySize}</div>
+                </div>
+              )}
+            </div>
+
+            {/* Link icons */}
+            {(fr.jiraLink || fr.sfdcOppLink || fr.sfdcAcctLink || fr.summaryLink || fr.usageLink) && (
+              <div style={{ padding: "0 28px 14px", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <LinkIcon href={fr.jiraLink}     icon="🎯" label="Jira"          available={!!fr.jiraLink} />
+                <LinkIcon href={fr.sfdcOppLink}  icon="☁️" label="SFDC Opp"     available={!!fr.sfdcOppLink} />
+                <LinkIcon href={fr.sfdcAcctLink} icon="☁️" label="SFDC Account" available={!!fr.sfdcAcctLink} />
+                <LinkIcon href={fr.summaryLink}  icon="📊" label="Acct Summary"  available={!!fr.summaryLink} />
+                <LinkIcon href={fr.usageLink}    icon="📈" label="Acct Usage"    available={!!fr.usageLink} />
+              </div>
+            )}
+
+            {/* Tabs */}
+            <div style={{ display: "flex", padding: "0 28px", borderTop: `1px solid ${C.border}` }}>
+              {tabs.map(t => (
+                <div key={t.id} onClick={() => setTab(t.id)} style={{ padding: "10px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer", color: tab === t.id ? C.blue : C.textMuted, borderBottom: `2px solid ${tab === t.id ? C.blue : "transparent"}`, transition: "all 0.1s" }}>
+                  {t.label}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* BODY */}
+          <div style={{ flex: 1, overflowY: "auto", padding: "24px 28px" }}>
+
+            {tab === "details" && (
+              <div>
+                {isInternal && (
+                  <div style={{ marginBottom: 28 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 12 }}>Feature Request Details</div>
+                    <StructuredDescription answers={fr.answers} />
+                  </div>
+                )}
+                {isCommunity && (
+                  <div style={{ marginBottom: 28 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Description</div>
+                    <p style={{ fontSize: 14, color: C.textPrimary, lineHeight: 1.8, margin: 0 }}>{fr.description}</p>
+                  </div>
+                )}
+
+                <Divider />
+
+                <div style={{ marginBottom: 28 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Request Details</div>
+                  <InfoRow label="Submitter"             val={fr.submitter} />
+                  <InfoRow label="Customer / Account"    val={fr.customer} />
+                  <InfoRow label="Aspirational Due Date" val={fr.aspirationalDueDate} />
+                  {fr.accountStatus && <InfoRow label="Account Status"  val={fr.accountStatus} />}
+                  {fr.contractType  && <InfoRow label="Contract Type"   val={fr.contractType} />}
+                  {fr.platformLevel && <InfoRow label="Platform Level"  val={fr.platformLevel} />}
+                  {fr.motion        && <InfoRow label="Motion"          val={fr.motion} />}
+                </div>
+
+                <Divider />
+
+                <div style={{ marginBottom: 28 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Potential Duplicate Tickets</div>
+                  <div style={{ fontSize: 12, color: C.textMuted, marginBottom: 12 }}>The following existing tickets may overlap with this request. Review before creating a new implementation ticket.</div>
+                  {fr.linkedTickets.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {fr.linkedTickets.map((t, i) => (
+                        <div key={t} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", background: C.gray100, border: `1px solid ${C.border}`, borderRadius: 5, borderLeft: `3px solid ${C.amber}` }}>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: C.textPrimary }}>{t}</div>
+                            <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{i === 0 ? "91% similarity · In Progress · Eng Team" : "74% similarity · Backlog · Unassigned"}</div>
+                          </div>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button style={{ fontSize: 12, padding: "5px 12px", border: `1px solid ${C.border}`, borderRadius: 4, background: C.white, color: C.textSecond, cursor: "pointer", fontWeight: 500 }}>View</button>
+                            <button style={{ fontSize: 12, padding: "5px 12px", border: `1px solid ${C.blue}`, borderRadius: 4, background: C.blueLight, color: C.blue, cursor: "pointer", fontWeight: 600 }}>Link</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div>
+                      <div style={{ padding: "12px 14px", background: C.gray100, border: `1px solid ${C.border}`, borderRadius: 5, borderLeft: `3px solid ${C.amber}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: C.textPrimary }}>ENG-3891 · Similar capability detected</div>
+                          <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>85% similarity · Backlog · Unassigned</div>
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button style={{ fontSize: 12, padding: "5px 12px", border: `1px solid ${C.border}`, borderRadius: 4, background: C.white, color: C.textSecond, cursor: "pointer", fontWeight: 500 }}>View</button>
+                          <button style={{ fontSize: 12, padding: "5px 12px", border: `1px solid ${C.blue}`, borderRadius: 4, background: C.blueLight, color: C.blue, cursor: "pointer", fontWeight: 600 }}>Link</button>
+                        </div>
+                      </div>
+                      <button style={{ marginTop: 10, fontSize: 13, padding: "8px 14px", border: `1px solid ${C.border}`, borderRadius: 4, background: C.white, color: C.textSecond, cursor: "pointer", fontWeight: 500 }}>
+                        + Create new implementation ticket
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <Divider />
+
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>AI Draft Response</div>
+                  {!aiOpen ? (
+                    <button onClick={genDraft} style={{ padding: "9px 18px", background: C.white, border: `1px solid ${C.blue}`, borderRadius: 4, color: C.blue, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                      ✨ Generate Draft Response
+                    </button>
+                  ) : (
+                    <div>
+                      <textarea value={draft} onChange={e => setDraft(e.target.value)} style={{ width: "100%", height: 190, padding: 14, border: `1.5px solid ${C.blue}`, borderRadius: 4, fontSize: 13, color: C.textPrimary, resize: "vertical", lineHeight: 1.65, fontFamily: "inherit", outline: "none" }} />
+                      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                        <button style={{ flex: 1, padding: "10px", background: C.blue, border: "none", borderRadius: 4, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Send Response</button>
+                        <button onClick={() => { setAiOpen(false); setDraft(""); }} style={{ padding: "10px 16px", background: C.white, border: `1px solid ${C.border}`, borderRadius: 4, color: C.textSecond, fontSize: 13, cursor: "pointer" }}>Discard</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {tab === "comments" && (
+              <div>
+                {fr.comments.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: "56px 0", color: C.textMuted }}>
+                    <div style={{ fontSize: 36 }}>💬</div>
+                    <div style={{ fontSize: 14, marginTop: 12 }}>No comments yet</div>
+                  </div>
+                ) : (
+                  fr.comments.map((c, i) => (
+                    <div key={i} style={{ padding: "14px 0", borderBottom: `1px solid ${C.gray200}` }}>
+                      <div style={{ display: "flex", gap: 10, marginBottom: 8, alignItems: "center" }}>
+                        <Avatar initials={c.initials} size={30} color={`hsl(${i * 70 + 200}, 50%, 45%)`} />
+                        <span style={{ fontSize: 13, fontWeight: 700, color: C.textPrimary }}>{c.author}</span>
+                        <span style={{ fontSize: 12, color: C.textMuted }}>{c.date}</span>
+                      </div>
+                      <div style={{ paddingLeft: 40, fontSize: 14, color: C.textPrimary, lineHeight: 1.7 }}>{c.text}</div>
+                    </div>
+                  ))
+                )}
+                <div style={{ marginTop: 22 }}>
+                  <textarea placeholder="Add a comment…" style={{ width: "100%", padding: 12, border: `1px solid ${C.border}`, borderRadius: 4, fontSize: 13, resize: "none", height: 90, fontFamily: "inherit", outline: "none", lineHeight: 1.6, color: C.textPrimary }} />
+                  <button style={{ marginTop: 8, padding: "8px 18px", background: C.blue, border: "none", borderRadius: 4, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Post</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ─────────────────────────────────────────────
+    // SLACK DIGEST
+    // ─────────────────────────────────────────────
+    function SlackDigest({ onNavigate }) {
+      const internalBreached  = ALL_FRS.filter(f => f.status === "sla_breached" && f.type === "Internal");
+      const communityBreached = ALL_FRS.filter(f => f.status === "sla_breached" && f.type === "Community");
+      const unaddressed       = ALL_FRS.filter(f => f.status === "unaddressed");
+      const flagged           = ALL_FRS.filter(f => f.flagged);
+
+      const Link = ({ children, filter }) => (
+        <span onClick={() => onNavigate(filter)} style={{ color: "#1D9BD1", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>{children}</span>
+      );
+
+      return (
+        <div style={{ minHeight: "100vh", background: "#1A1D21", display: "flex", fontFamily: "system-ui, sans-serif" }}>
+          <div style={{ width: 220, background: "#19171D", flexShrink: 0 }}>
+            <div style={{ padding: "16px 16px 12px", borderBottom: "1px solid #2D2D2D" }}>
+              <div style={{ color: "#fff", fontWeight: 800, fontSize: 16 }}>Fivetran</div>
+              <div style={{ color: "#ABABAD", fontSize: 12, marginTop: 2 }}>⚡ Amy Liu</div>
+            </div>
+            <div style={{ padding: "10px 0" }}>
+              {["# general", "# product-ops", "# pm-alerts"].map(c => <div key={c} style={{ padding: "4px 16px", color: "#ABABAD", fontSize: 13 }}>{c}</div>)}
+              <div style={{ margin: "8px 0 4px", padding: "3px 16px", color: "#ABABAD", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em" }}>Direct Messages</div>
+              <div style={{ padding: "5px 20px", color: "#D1D2D3", fontSize: 13, background: "#222529", margin: "2px 8px", borderRadius: 4 }}>🤖 Product Ops Bot</div>
+              {["Dan Reeves", "Shiva Patel"].map(p => <div key={p} style={{ padding: "4px 20px", color: "#ABABAD", fontSize: 13 }}>● {p}</div>)}
+            </div>
+          </div>
+
+          <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <div style={{ height: 49, borderBottom: "1px solid #2D2D2D", display: "flex", alignItems: "center", padding: "0 20px", gap: 8 }}>
+              <span style={{ color: "#fff", fontWeight: 700, fontSize: 14 }}>🤖 Product Ops Bot</span>
+              <span style={{ fontSize: 10, background: C.blue, color: "#fff", padding: "1px 6px", borderRadius: 3, fontWeight: 700 }}>APP</span>
+            </div>
+
+            <div style={{ flex: 1, padding: "24px 28px", overflowY: "auto" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
+                <div style={{ flex: 1, height: 1, background: "#2D2D2D" }} />
+                <span style={{ color: "#ABABAD", fontSize: 11, fontWeight: 700 }}>Wednesday, January 15, 2025</span>
+                <div style={{ flex: 1, height: 1, background: "#2D2D2D" }} />
+              </div>
+
+              <div style={{ display: "flex", gap: 12 }}>
+                <div style={{ width: 36, height: 36, borderRadius: 8, background: C.blue, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>⚡</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
+                    <span style={{ color: "#fff", fontWeight: 700, fontSize: 14 }}>Product Ops Bot</span>
+                    <span style={{ color: "#ABABAD", fontSize: 11 }}>9:00 AM</span>
+                  </div>
+
+                  <div style={{ maxWidth: 500, background: "#222529", border: "1px solid #2D2D2D", borderRadius: 8, overflow: "hidden" }}>
+                    <div style={{ borderLeft: `4px solid ${C.blue}`, padding: "16px 20px 14px", borderBottom: "1px solid #2D2D2D" }}>
+                      <div style={{ color: "#fff", fontWeight: 700, fontSize: 14 }}>📋 Weekly Product Ops Digest</div>
+                      <div style={{ color: "#ABABAD", fontSize: 12, marginTop: 2 }}>Wednesday, January 15, 2025</div>
+                    </div>
+                    <div style={{ padding: "18px 20px" }}>
+                      <div style={{ color: "#D1D2D3", fontSize: 13, lineHeight: 1.7, marginBottom: 18 }}>
+                        Good morning <span style={{ color: "#1D9BD1", fontWeight: 700 }}>@Amy Liu</span> 👋<br />
+                        Here is your weekly digest:
+                      </div>
+                      <div style={{ marginBottom: 16 }}>
+                        <div style={{ color: "#FF6B6B", fontWeight: 700, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>⚠ Feature Requests that have breached SLA</div>
+                        <div style={{ paddingLeft: 14, display: "flex", flexDirection: "column", gap: 6 }}>
+                          <div style={{ color: "#D1D2D3", fontSize: 13 }}>Internal: <Link filter={{ statuses: ["sla_breached"], types: ["Internal"] }}>{internalBreached.length}</Link></div>
+                          <div style={{ color: "#D1D2D3", fontSize: 13 }}>Community: <Link filter={{ statuses: ["sla_breached"], types: ["Community"] }}>{communityBreached.length}</Link></div>
+                        </div>
+                      </div>
+                      <div style={{ marginBottom: 16 }}>
+                        <div style={{ color: "#FFA94D", fontWeight: 700, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>○ Feature Requests that need to be addressed</div>
+                        <div style={{ paddingLeft: 14 }}>
+                          <div style={{ color: "#D1D2D3", fontSize: 13 }}>Internal: <Link filter={{ statuses: ["unaddressed"], types: ["Internal"] }}>{unaddressed.length}</Link></div>
+                        </div>
+                      </div>
+                      <div style={{ marginBottom: 18 }}>
+                        <div style={{ color: "#C084FC", fontWeight: 700, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>▲ Feature Requests flagged for review</div>
+                        <div style={{ paddingLeft: 14 }}>
+                          <div style={{ color: "#D1D2D3", fontSize: 13 }}>Flagged: <Link filter={{ flagged: true }}>{flagged.length}</Link></div>
+                        </div>
+                      </div>
+                      <div style={{ borderTop: "1px solid #2D2D2D", paddingTop: 14 }}>
+                        <span onClick={() => onNavigate({})} style={{ display: "inline-block", background: C.blue, color: "#fff", padding: "8px 18px", borderRadius: 4, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                          Open PM Control Tower →
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                    {["👍 3", "✅ 2"].map(r => <div key={r} style={{ background: "#27242C", border: "1px solid #3D3D3D", borderRadius: 12, padding: "3px 10px", color: "#D1D2D3", fontSize: 12, cursor: "pointer" }}>{r}</div>)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: "12px 24px", borderTop: "1px solid #2D2D2D" }}>
+              <div style={{ background: "#222529", border: "1px solid #565856", borderRadius: 6, padding: "10px 14px", color: "#666", fontSize: 13 }}>Message Product Ops Bot</div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─────────────────────────────────────────────
+    // MAIN APP
+    // ─────────────────────────────────────────────
+    function App() {
+      const [screen,     setScreen]     = useState("slack");
+      const [isLead,     setIsLead]     = useState(false);
+      const [assignMode, setAssignMode] = useState("me");
+      const [filters,    setFilters]    = useState({ statuses: [], types: [], priorities: [], pms: [] });
+      const [selected,   setSelected]   = useState(null);
+      const [search,     setSearch]     = useState("");
+
+      const handleNavigate = preFilter => {
+        const next = { statuses: [], types: [], priorities: [], pms: [] };
+        if (preFilter.statuses) next.statuses = preFilter.statuses;
+        if (preFilter.types)    next.types    = preFilter.types;
+        if (preFilter.flagged)  next.statuses = ["flagged"];
+        setFilters(next);
+        setAssignMode("all");
+        setSelected(null);
+        setScreen("portal");
+      };
+
+      const handleFilterChange = (key, val) => {
+        if (key === "clear") { setFilters({ statuses: [], types: [], priorities: [], pms: [] }); return; }
+        setFilters(f => ({ ...f, [key]: val }));
+      };
+
+      const allFiltered = ALL_FRS.filter(fr => {
+        if (assignMode === "me"   && fr.assignedPM !== ME.name) return false;
+        if (assignMode === "team" && !["Amy Liu", "Dan Reeves", "Alison Berg"].includes(fr.assignedPM)) return false;
+        if (filters.statuses.length   > 0 && !filters.statuses.includes(fr.status))     return false;
+        if (filters.types.length      > 0 && !filters.types.includes(fr.type))          return false;
+        if (filters.priorities.length > 0 && !filters.priorities.includes(fr.priority)) return false;
+        if (filters.pms.length        > 0 && !filters.pms.includes(fr.assignedPM))      return false;
+        if (search) {
+          const q = search.toLowerCase();
+          if (!fr.title.toLowerCase().includes(q) && !fr.customer.toLowerCase().includes(q) && !fr.id.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+
+      const stats = [
+        { label: "SLA Breached", n: allFiltered.filter(f => f.status === "sla_breached").length, color: C.red },
+        { label: "Unaddressed",  n: allFiltered.filter(f => f.status === "unaddressed").length,  color: C.amber },
+        { label: "Flagged",      n: allFiltered.filter(f => f.flagged).length,                   color: C.purple },
+        { label: "Total",        n: allFiltered.length,                                           color: C.gray600 },
+      ];
+
+      if (screen === "slack") return <SlackDigest onNavigate={handleNavigate} />;
+
+      return (
+        <div style={{ height: "100vh", background: C.gray100, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+
+          {/* NAV */}
+          <div style={{ height: 54, background: C.navy, display: "flex", alignItems: "center", padding: "0 24px", gap: 20, flexShrink: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <div style={{ background: C.blue, borderRadius: 5, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 }}>⚡</div>
+              <span style={{ color: C.white, fontWeight: 700, fontSize: 14 }}>PM Control Tower</span>
+            </div>
+            <div style={{ width: 1, height: 20, background: "#1E2D45" }} />
+            {["Feature Requests", ...(isLead ? ["My Team"] : []), "Settings"].map((item, i) => (
+              <div key={item} style={{ color: i === 0 ? C.white : "#6B7A9A", fontSize: 13, fontWeight: 500, cursor: "pointer", paddingBottom: 2, borderBottom: `2px solid ${i === 0 ? C.blue : "transparent"}` }}>{item}</div>
+            ))}
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ display: "flex", background: "#1E2D45", borderRadius: 5, padding: 2 }}>
+                {["PM", "PM Lead"].map(r => (
+                  <div key={r} onClick={() => setIsLead(r === "PM Lead")} style={{ padding: "4px 12px", borderRadius: 3, fontSize: 12, fontWeight: 600, cursor: "pointer", background: (r === "PM Lead") === isLead ? C.blue : "transparent", color: (r === "PM Lead") === isLead ? C.white : "#6B7A9A", transition: "all 0.15s" }}>{r}</div>
+                ))}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Avatar initials="AL" size={28} color={C.blue} />
+                <span style={{ fontSize: 13, color: "#94A3B8" }}>Amy Liu</span>
+              </div>
+              <div onClick={() => setScreen("slack")} style={{ fontSize: 12, color: "#6B7A9A", cursor: "pointer", border: "1px solid #1E2D45", padding: "4px 10px", borderRadius: 4 }}>← Slack</div>
+            </div>
+          </div>
+
+          {/* BODY */}
+          <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+
+              {/* Toolbar */}
+              <div style={{ padding: "10px 24px", background: C.white, borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 10, flexShrink: 0, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", background: C.gray100, borderRadius: 4, padding: 2, border: `1px solid ${C.border}` }}>
+                  {["me", "all", ...(isLead ? ["team"] : [])].map(m => (
+                    <div key={m} onClick={() => setAssignMode(m)} style={{ padding: "5px 12px", borderRadius: 3, fontSize: 13, fontWeight: 500, cursor: "pointer", background: assignMode === m ? C.white : "transparent", color: assignMode === m ? C.textPrimary : C.textMuted, boxShadow: assignMode === m ? "0 1px 2px rgba(0,0,0,0.06)" : "none", transition: "all 0.1s" }}>
+                      {m === "me" ? "Assigned to me" : m === "team" ? "My Team" : "All"}
+                    </div>
+                  ))}
+                </div>
+                <div style={{ position: "relative", flex: 1, maxWidth: 280 }}>
+                  <span style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: C.gray400, fontSize: 13 }}>🔍</span>
+                  <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, account, ID…"
+                    style={{ width: "100%", padding: "6px 10px 6px 30px", border: `1px solid ${C.border}`, borderRadius: 4, fontSize: 13, color: C.textPrimary, outline: "none", fontFamily: "inherit" }} />
+                </div>
+                <div style={{ borderLeft: `1px solid ${C.border}`, paddingLeft: 10 }}>
+                  <FilterBar filters={filters} onChange={handleFilterChange} />
+                </div>
+              </div>
+
+              {/* Stats strip */}
+              <div style={{ padding: "7px 24px", background: C.white, borderBottom: `1px solid ${C.border}`, display: "flex", gap: 20, alignItems: "center", flexShrink: 0 }}>
+                {stats.map(s => (
+                  <div key={s.label} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: 12, color: C.textMuted }}>{s.label}:</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: s.color }}>{s.n}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* List + detail */}
+              <div style={{ flex: 1, overflow: "hidden", display: "flex" }}>
+                <div style={{ flex: 1, overflowY: "auto", minWidth: 0 }}>
+                  {allFiltered.length === 0 ? (
+                    <div style={{ padding: 64, textAlign: "center" }}>
+                      <div style={{ fontSize: 36, marginBottom: 14 }}>🔍</div>
+                      <div style={{ fontSize: 15, fontWeight: 600, color: C.textMuted }}>No feature requests match your filters</div>
+                      <div onClick={() => handleFilterChange("clear")} style={{ fontSize: 13, color: C.blue, marginTop: 10, cursor: "pointer" }}>Clear filters</div>
+                    </div>
+                  ) : (
+                    SECTIONS.map(sec => {
+                      const items = allFiltered.filter(sec.match).sort((a, b) => a.daysInTriage - b.daysInTriage);
+                      if (items.length === 0) return null;
+                      const isMuted = sec.key === "normal";
+                      return (
+                        <div key={sec.key}>
+                          <SectionDivider label={sec.label} count={items.length} muted={isMuted} />
+                          {items.map(fr => (
+                            <FRRow key={fr.id} fr={fr} selected={selected && selected.id === fr.id} onClick={() => setSelected(selected && selected.id === fr.id ? null : fr)} showPM={assignMode !== "me"} />
+                          ))}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                {selected && <DetailPanel fr={selected} onClose={() => setSelected(null)} />}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
